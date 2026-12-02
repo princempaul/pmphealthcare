@@ -88,9 +88,12 @@ struct NPHomeView: View {
                 Section("Notes") { ForEach(NPTemplate.notes) { link($0) } }
                 Section("Letters and email") { ForEach(NPTemplate.letters) { link($0) } }
                 Section("Ask and prepare") { ForEach(NPTemplate.other) { link($0) } }
-                Section("Calculators") {
+                Section("Tools") {
                     NavigationLink { NPCalculatorsView() } label: {
                         row(icon: "function", title: "Calculators and scales", detail: "eGFR, FIB-4, BMI, CHA₂DS₂-VASc, PHQ-9, GAD-7, CIWA-Ar, COWS")
+                    }
+                    NavigationLink { NPLearningLogView() } label: {
+                        row(icon: "graduationcap", title: "Learning log", detail: "Courses and reading for your College quality assurance")
                     }
                 }
 

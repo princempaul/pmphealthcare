@@ -5,6 +5,16 @@ detail, no keys, no account ids (this repo is public).
 
 ## Where things stand
 
+- 2026-12-01, branch `claude/jolly-archimedes-3mu9i4` (draft PR, not merged until Paul says so):
+  Katrina PA gets a learning log on the NP desk (kept on the device, identifier check on save);
+  `uninstall.sh` now stops the Jane desk service; `build-installer.sh` packs the Jane files and
+  refuses to replace a git checkout. Checked: `bash -n` on both scripts. Not checked: the Swift
+  beyond the CI build, and nothing on a Mac. `pmp-brain-installer.command` was not rebuilt.
+- Katrina PA: TestFlight build 101 is the latest. Nothing since build 78 has run on a phone.
+- Waiting on Paul: whether the NP desk may accept the word "OHIP" and cancer staging (loosens a
+  guard, so left alone); missions can run code with no sandbox; iCloud agent sync and the pairing
+  code are unsigned.
+
 - Last merged: PR #27. The Macs now update only from the reviewed branch, and the Jane desk
   browser is fenced to Jane's own site.
 - Before that: fixes from an independent review of `brain.py`, `crew.py` and the scripts (PR #26);
