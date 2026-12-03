@@ -303,7 +303,7 @@ struct TowerView: View {
 
     private var briefsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(text: "Briefs", trailing: briefs.checked.map { "read " + $0.formatted(date: .omitted, time: .shortened) })
+            SectionLabel(text: "Briefs", trailing: briefs.lastRead.map { "read " + $0.formatted(date: .omitted, time: .shortened) })
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(BriefStore.Page.Kind.allCases, id: \.self) { kind in
                     if let p = briefs.newest(kind) {

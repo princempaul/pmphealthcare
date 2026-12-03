@@ -6,8 +6,8 @@ import Foundation
 final class BriefStore: ObservableObject {
     static let shared = BriefStore()
 
-    struct Page: Identifiable, Hashable {
-        enum Kind: String, CaseIterable { case brief = "Operator brief", review = "Nightly review" }
+    struct Page: Identifiable, Hashable, Codable {
+        enum Kind: String, CaseIterable, Codable { case brief = "Operator brief", review = "Nightly review" }
         let id: String
         let kind: Kind
         let day: String              // YYYY-MM-DD, taken from the page title
@@ -15,7 +15,7 @@ final class BriefStore: ObservableObject {
         var title: String { "\(kind.rawValue) · \(day)" }
     }
 
-    struct Line: Hashable {
+    struct Line: Hashable, Codable {
         var heading = 0              // 0 = body text, 1...3 = heading level
         var bullet: String? = nil
         var indent = 0
@@ -31,13 +31,36 @@ final class BriefStore: ObservableObject {
 
     private var requests = 0
 
+    /// The last briefs read, kept on the device so they open with no signal. Briefs hold no patient detail.
+    private struct Saved: Codable { var pages: [Page]; var lines: [String: [Line]]; var read: Date }
+    private static var cacheFile: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("briefs.json")
+    }
+    /// When the copy on screen was read from Notion, this session or an earlier one.
+    @Published private(set) var lastRead: Date?
+
+    private init() {
+        guard hasToken, let f = Self.cacheFile, let d = try? Data(contentsOf: f),
+              let saved = try? JSONDecoder().decode(Saved.self, from: d) else { return }
+        pages = saved.pages; lines = saved.lines; lastRead = saved.read
+    }
+
+    private func save() {
+        guard let f = Self.cacheFile else { return }
+        let keep = Set(Page.Kind.allCases.compactMap { newest($0)?.id })
+        let saved = Saved(pages: pages, lines: lines.filter { keep.contains($0.key) }, read: lastRead ?? Date())
+        try? FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(saved).write(to: f, options: [.atomic, .completeFileProtection])
+    }
+
     func newest(_ kind: Page.Kind) -> Page? { pages.first { $0.kind == kind } }
 
     func setToken(_ t: String?) {
         let clean = t?.trimmingCharacters(in: .whitespacesAndNewlines)
         Keychain.notionToken = (clean?.isEmpty ?? true) ? nil : clean
         hasToken = Keychain.notionToken != nil
-        pages = []; lines = [:]; checked = nil; error = nil
+        pages = []; lines = [:]; checked = nil; lastRead = nil; error = nil
+        if let f = Self.cacheFile { try? FileManager.default.removeItem(at: f) }
     }
 
     // MARK: loading
@@ -54,6 +77,8 @@ final class BriefStore: ObservableObject {
             error = nil
             // The two that matter are re-read every time: today's brief can be edited during the day.
             for kind in Page.Kind.allCases { if let p = newest(kind) { await load(p, force: true) } }
+            lastRead = checked
+            save()
         } catch let f as Failure {
             error = f.message
         } catch {
@@ -82,7 +107,8 @@ final class BriefStore: ObservableObject {
             return [TowerItem(id: "brief-error-\(error)", level: .watch, icon: "newspaper", title: "Briefs can't be read from Notion",
                               detail: error, source: "Briefs", tap: .settings)]
         }
-        guard checked != nil else { return [] }
+        // Only judge "missing" on a list read in the last hour. An old list would cry wolf.
+        guard let checked, now.timeIntervalSince(checked) < 3600 else { return [] }
         if pages.isEmpty {
             return [TowerItem(id: "brief-none", level: .watch, icon: "newspaper", title: "The Notion token can't see your briefs",
                               detail: "In Notion, open PMP Operator, then Connections, and add the integration this token belongs to.",

@@ -18,11 +18,14 @@ struct BriefsView: View {
                 if let e = briefs.error {
                     Section { Text(e).font(.footnote).foregroundStyle(Theme.watch) }
                 }
+                if let read = briefs.lastRead, Date().timeIntervalSince(read) > 3600 {
+                    Section { Label("Saved copy from \(read.formatted(date: .abbreviated, time: .shortened)). Pull down to refresh.", systemImage: "icloud.slash").font(.footnote).foregroundStyle(.secondary) }
+                }
                 Section("Latest") {
                     ForEach(BriefStore.Page.Kind.allCases, id: \.self) { kind in
                         if let p = briefs.newest(kind) {
                             NavigationLink(value: p) { row(p, fresh: isFresh(p)) }
-                        } else if briefs.checked != nil {
+                        } else if briefs.lastRead != nil {
                             Label("\(kind.rawValue): none found", systemImage: "questionmark.circle").foregroundStyle(.secondary)
                         }
                     }
