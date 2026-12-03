@@ -55,7 +55,7 @@ struct TowerView: View {
                 }
             }
             .navigationDestination(for: MissionRef.self) { ref in MissionDetailView(ref: ref) }
-            .navigationDestination(for: BriefsRoute.self) { _ in BriefsView(tab: $tab) }
+            .navigationDestination(for: BriefsRoute.self) { _ in BriefsView(tab: $tab, path: $path) }
             .navigationDestination(for: BriefStore.Page.self) { p in BriefPageView(page: p) }
             .overlay(alignment: .bottom) { toastView }
             .confirmationDialog(confirm?.primary?.label ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),

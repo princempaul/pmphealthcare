@@ -6,13 +6,14 @@ struct BriefsRoute: Hashable {}
 struct BriefsView: View {
     @EnvironmentObject var briefs: BriefStore
     @Binding var tab: Int
+    @Binding var path: NavigationPath
 
     var body: some View {
         List {
             if !briefs.hasToken {
                 Section {
                     Text("Add a Notion token in Settings and your morning brief and nightly review show up here.")
-                    Button("Open Settings") { tab = 4 }
+                    Button("Open Settings") { path = NavigationPath(); tab = 4 }
                 }
             } else {
                 if let e = briefs.error {
@@ -73,6 +74,8 @@ struct BriefPageView: View {
                 if let lines = briefs.lines[page.id] {
                     if lines.isEmpty { Text("This page is empty.").foregroundStyle(.secondary) }
                     ForEach(Array(lines.enumerated()), id: \.offset) { _, l in line(l) }
+                } else if briefs.unread.contains(page.id) {
+                    Text(briefs.error ?? "Couldn't read this page. Check your signal and pull down on the Briefs list.").foregroundStyle(.secondary)
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                 }

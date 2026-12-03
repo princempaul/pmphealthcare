@@ -12,6 +12,7 @@ final class BriefStore: ObservableObject {
         let kind: Kind
         let day: String              // YYYY-MM-DD, taken from the page title
         let url: URL?
+        var edited: String = ""      // ISO time from Notion; settles which of two same-day pages is newer
         var title: String { "\(kind.rawValue) · \(day)" }
     }
 
@@ -29,7 +30,8 @@ final class BriefStore: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var hasToken = Keychain.notionToken != nil
 
-    private var requests = 0
+    /// Goes up when the token changes, so an answer for the old token is thrown away.
+    private var generation = 0
 
     /// The last briefs read, kept on the device so they open with no signal. Briefs hold no patient detail.
     private struct Saved: Codable { var pages: [Page]; var lines: [String: [Line]]; var read: Date }
@@ -59,7 +61,9 @@ final class BriefStore: ObservableObject {
         let clean = t?.trimmingCharacters(in: .whitespacesAndNewlines)
         Keychain.notionToken = (clean?.isEmpty ?? true) ? nil : clean
         hasToken = Keychain.notionToken != nil
-        pages = []; lines = [:]; checked = nil; lastRead = nil; error = nil
+        generation += 1
+        busy = false
+        pages = []; lines = [:]; unread = []; checked = nil; lastRead = nil; error = nil
         if let f = Self.cacheFile { try? FileManager.default.removeItem(at: f) }
     }
 
@@ -68,29 +72,49 @@ final class BriefStore: ObservableObject {
     func refresh() async {
         guard hasToken, !busy else { return }
         busy = true
-        defer { busy = false }
+        let gen = generation
+        defer { if gen == generation { busy = false } }
         do {
             var found: [Page] = []
             for kind in Page.Kind.allCases { found += try await search(kind) }
-            pages = found.sorted { ($0.day, $0.kind.rawValue) > ($1.day, $1.kind.rawValue) }
+            guard gen == generation else { return }
+            pages = found.sorted { ($0.day, $0.edited, $0.kind.rawValue) > ($1.day, $1.edited, $1.kind.rawValue) }
             checked = Date()
             error = nil
             // The two that matter are re-read every time: today's brief can be edited during the day.
             for kind in Page.Kind.allCases { if let p = newest(kind) { await load(p, force: true) } }
+            guard gen == generation else { return }
             lastRead = checked
             save()
         } catch let f as Failure {
-            error = f.message
+            if gen == generation { error = f.message }
         } catch {
             // No signal is not a Notion problem. Keep what is on screen.
         }
     }
 
+    /// Pages whose text Notion refused or the network dropped, so the screen can say so instead of "empty".
+    @Published private(set) var unread: Set<String> = []
+
     func load(_ page: Page, force: Bool = false) async {
         if !force, lines[page.id] != nil { return }
-        requests = 0
-        if let out = try? await children(of: page.id, indent: 0, depth: 0) { lines[page.id] = out }
+        let gen = generation
+        let budget = Budget()
+        do {
+            var out = try await children(of: page.id, indent: 0, depth: 0, budget: budget)
+            guard gen == generation else { return }
+            if budget.spent { out.append(Line(text: "[Cut short here. Open the page in Notion for the rest.]")) }
+            lines[page.id] = out
+            unread.remove(page.id)
+        } catch {
+            guard gen == generation else { return }
+            if lines[page.id] == nil { unread.insert(page.id) }
+            if let f = error as? Failure { self.error = f.message }
+        }
     }
+
+    /// One per load, so two pages loading at once can't eat each other's allowance.
+    private final class Budget { var left = 40; var spent = false }
 
     func plainText(_ page: Page) -> String {
         (lines[page.id] ?? []).map { l in
@@ -172,20 +196,31 @@ final class BriefStore: ObservableObject {
     }
 
     private func search(_ kind: Page.Kind) async throws -> [Page] {
-        let json = try await call("search", body: [
-            "query": kind.rawValue,
-            "filter": ["property": "object", "value": "page"],
-            "sort": ["direction": "descending", "timestamp": "last_edited_time"],
-            "page_size": 30,
-        ])
-        let results = json["results"] as? [[String: Any]] ?? []
-        return results.compactMap { r in
-            guard let id = r["id"] as? String, let title = Self.title(of: r), title.hasPrefix(kind.rawValue) else { return nil }
-            // "Operator brief — 2026-12-03". Anything without a date at the end (the run reference page) is skipped.
-            let day = String(title.suffix(10))
-            guard day.wholeMatch(of: #/\d{4}-\d{2}-\d{2}/#) != nil else { return nil }
-            return Page(id: id, kind: kind, day: day, url: (r["url"] as? String).flatMap(URL.init(string:)))
-        }
+        var out: [Page] = []
+        var cursor: String?
+        var rounds = 0
+        repeat {
+            var body: [String: Any] = [
+                "query": kind.rawValue,
+                "filter": ["property": "object", "value": "page"],
+                "sort": ["direction": "descending", "timestamp": "last_edited_time"],
+                "page_size": 50,
+            ]
+            if let cursor { body["start_cursor"] = cursor }
+            let json = try await call("search", body: body)
+            for r in json["results"] as? [[String: Any]] ?? [] {
+                guard let id = r["id"] as? String, let title = Self.title(of: r), title.hasPrefix(kind.rawValue) else { continue }
+                // "Operator brief — 2026-12-03". Anything without a date at the end (the run reference page) is skipped.
+                let day = String(title.suffix(10))
+                guard day.wholeMatch(of: #/\d{4}-\d{2}-\d{2}/#) != nil else { continue }
+                out.append(Page(id: id, kind: kind, day: day, url: (r["url"] as? String).flatMap(URL.init(string:)),
+                                edited: r["last_edited_time"] as? String ?? ""))
+            }
+            cursor = (json["has_more"] as? Bool ?? false) ? json["next_cursor"] as? String : nil
+            rounds += 1
+            // Stop once a few dated pages are in hand; the newest are first.
+        } while cursor != nil && rounds < 4 && out.count < 10
+        return out
     }
 
     private static func title(of page: [String: Any]) -> String? {
@@ -200,14 +235,14 @@ final class BriefStore: ObservableObject {
         (any as? [[String: Any]] ?? []).compactMap { $0["plain_text"] as? String }.joined()
     }
 
-    /// Blocks under a page or block, as flat lines. Bounded: 30 requests a page and three levels of nesting.
-    private func children(of id: String, indent: Int, depth: Int) async throws -> [Line] {
+    /// Blocks under a page or block, as flat lines. Bounded: 40 requests a page and three levels of nesting.
+    private func children(of id: String, indent: Int, depth: Int, budget: Budget) async throws -> [Line] {
         var out: [Line] = []
         var cursor: String?
         var number = 0
         repeat {
-            guard requests < 30 else { break }
-            requests += 1
+            guard budget.left > 0 else { budget.spent = true; break }
+            budget.left -= 1
             let json = try await call("blocks/\(id)/children?page_size=100" + (cursor.map { "&start_cursor=\($0)" } ?? ""))
             for b in json["results"] as? [[String: Any]] ?? [] {
                 guard let type = b["type"] as? String else { continue }
@@ -230,7 +265,7 @@ final class BriefStore: ObservableObject {
                 }
                 if b["has_children"] as? Bool ?? false, type != "child_page", depth < 3, let child = b["id"] as? String {
                     let flat = ["table", "column_list", "column", "synced_block"].contains(type)
-                    out += try await children(of: child, indent: indent + (flat ? 0 : 1), depth: depth + 1)
+                    out += try await children(of: child, indent: indent + (flat ? 0 : 1), depth: depth + 1, budget: budget)
                 }
             }
             cursor = (json["has_more"] as? Bool ?? false) ? json["next_cursor"] as? String : nil
