@@ -1,0 +1,214 @@
+import Foundation
+
+/// The morning operator brief and the nightly review, read from Notion ("PMP Operator / Briefs").
+/// Read-only: this never writes to Notion. The token is a Notion integration secret kept in the Keychain.
+@MainActor
+final class BriefStore: ObservableObject {
+    static let shared = BriefStore()
+
+    struct Page: Identifiable, Hashable {
+        enum Kind: String, CaseIterable { case brief = "Operator brief", review = "Nightly review" }
+        let id: String
+        let kind: Kind
+        let day: String              // YYYY-MM-DD, taken from the page title
+        let url: URL?
+        var title: String { "\(kind.rawValue) · \(day)" }
+    }
+
+    struct Line: Hashable {
+        var heading = 0              // 0 = body text, 1...3 = heading level
+        var bullet: String? = nil
+        var indent = 0
+        var text: String
+    }
+
+    @Published private(set) var pages: [Page] = []
+    @Published private(set) var lines: [String: [Line]] = [:]
+    @Published private(set) var checked: Date?
+    @Published private(set) var error: String?
+    @Published private(set) var busy = false
+    @Published private(set) var hasToken = Keychain.notionToken != nil
+
+    private var requests = 0
+
+    func newest(_ kind: Page.Kind) -> Page? { pages.first { $0.kind == kind } }
+
+    func setToken(_ t: String?) {
+        let clean = t?.trimmingCharacters(in: .whitespacesAndNewlines)
+        Keychain.notionToken = (clean?.isEmpty ?? true) ? nil : clean
+        hasToken = Keychain.notionToken != nil
+        pages = []; lines = [:]; checked = nil; error = nil
+    }
+
+    // MARK: loading
+
+    func refresh() async {
+        guard hasToken, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            var found: [Page] = []
+            for kind in Page.Kind.allCases { found += try await search(kind) }
+            pages = found.sorted { ($0.day, $0.kind.rawValue) > ($1.day, $1.kind.rawValue) }
+            checked = Date()
+            error = nil
+            // The two that matter are re-read every time: today's brief can be edited during the day.
+            for kind in Page.Kind.allCases { if let p = newest(kind) { await load(p, force: true) } }
+        } catch let f as Failure {
+            error = f.message
+        } catch {
+            // No signal is not a Notion problem. Keep what is on screen.
+        }
+    }
+
+    func load(_ page: Page, force: Bool = false) async {
+        if !force, lines[page.id] != nil { return }
+        requests = 0
+        if let out = try? await children(of: page.id, indent: 0, depth: 0) { lines[page.id] = out }
+    }
+
+    func plainText(_ page: Page) -> String {
+        (lines[page.id] ?? []).map { l in
+            String(repeating: "  ", count: l.indent) + (l.heading > 0 ? "# " : "") + (l.bullet.map { $0 + " " } ?? "") + l.text
+        }.joined(separator: "\n")
+    }
+
+    // MARK: what the Tower shows
+
+    /// Empty until Notion has answered once, so a phone with no signal never reports a missing brief.
+    func towerItems(now: Date = Date()) -> [TowerItem] {
+        guard hasToken else { return [] }
+        if let error {
+            return [TowerItem(id: "brief-error-\(error)", level: .watch, icon: "newspaper", title: "Briefs can't be read from Notion",
+                              detail: error, source: "Briefs", tap: .settings)]
+        }
+        guard checked != nil else { return [] }
+        if pages.isEmpty {
+            return [TowerItem(id: "brief-none", level: .watch, icon: "newspaper", title: "The Notion token can't see your briefs",
+                              detail: "In Notion, open PMP Operator, then Connections, and add the integration this token belongs to.",
+                              source: "Briefs", tap: .settings)]
+        }
+        var out: [TowerItem] = []
+        let today = Self.day(now), yesterday = Self.day(now.addingTimeInterval(-86_400))
+        let hour = Self.toronto.component(.hour, from: now)
+        if hour >= 8, newest(.brief)?.day != today {
+            out.append(TowerItem(id: "brief-missing-\(today)", level: .watch, icon: "newspaper",
+                                 title: "No operator brief today",
+                                 detail: "The newest one in Notion is \(newest(.brief)?.day ?? "none"). The morning task may not have run.",
+                                 source: "Briefs"))
+        }
+        if let last = newest(.review)?.day, last < yesterday, hour >= 8 {
+            out.append(TowerItem(id: "review-missing-\(last)", level: .watch, icon: "moon.zzz",
+                                 title: "The nightly review hasn't run since \(last)",
+                                 detail: "It should write one page a night. Ask Katrina in a Claude session to check the scheduled task.",
+                                 source: "Briefs"))
+        }
+        return out
+    }
+
+    private static let toronto: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "America/Toronto") ?? .current
+        return c
+    }()
+
+    static func day(_ d: Date) -> String {
+        let c = toronto.dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    // MARK: Notion
+
+    private struct Failure: Error { let message: String }
+
+    private func call(_ path: String, body: [String: Any]? = nil) async throws -> [String: Any] {
+        guard let token = Keychain.notionToken, let url = URL(string: "https://api.notion.com/v1/" + path) else {
+            throw Failure(message: "No Notion token saved.")
+        }
+        var req = URLRequest(url: url, timeoutInterval: 20)
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("2022-06-28", forHTTPHeaderField: "Notion-Version")
+        if let body {
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else {
+            switch code {
+            case 401: throw Failure(message: "Notion didn't accept the token. Save a new one in Settings.")
+            case 429: throw Failure(message: "Notion asked the app to slow down. It will try again shortly.")
+            default: throw Failure(message: "Notion answered with HTTP \(code).")
+            }
+        }
+        return (try JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+
+    private func search(_ kind: Page.Kind) async throws -> [Page] {
+        let json = try await call("search", body: [
+            "query": kind.rawValue,
+            "filter": ["property": "object", "value": "page"],
+            "sort": ["direction": "descending", "timestamp": "last_edited_time"],
+            "page_size": 30,
+        ])
+        let results = json["results"] as? [[String: Any]] ?? []
+        return results.compactMap { r in
+            guard let id = r["id"] as? String, let title = Self.title(of: r), title.hasPrefix(kind.rawValue) else { return nil }
+            // "Operator brief — 2026-12-03". Anything without a date at the end (the run reference page) is skipped.
+            let day = String(title.suffix(10))
+            guard day.wholeMatch(of: #/\d{4}-\d{2}-\d{2}/#) != nil else { return nil }
+            return Page(id: id, kind: kind, day: day, url: (r["url"] as? String).flatMap(URL.init(string:)))
+        }
+    }
+
+    private static func title(of page: [String: Any]) -> String? {
+        let props = page["properties"] as? [String: Any] ?? [:]
+        for case let p as [String: Any] in props.values where p["type"] as? String == "title" {
+            return rich(p["title"]).trimmingCharacters(in: .whitespaces)
+        }
+        return nil
+    }
+
+    private static func rich(_ any: Any?) -> String {
+        (any as? [[String: Any]] ?? []).compactMap { $0["plain_text"] as? String }.joined()
+    }
+
+    /// Blocks under a page or block, as flat lines. Bounded: 30 requests a page and three levels of nesting.
+    private func children(of id: String, indent: Int, depth: Int) async throws -> [Line] {
+        var out: [Line] = []
+        var cursor: String?
+        var number = 0
+        repeat {
+            guard requests < 30 else { break }
+            requests += 1
+            let json = try await call("blocks/\(id)/children?page_size=100" + (cursor.map { "&start_cursor=\($0)" } ?? ""))
+            for b in json["results"] as? [[String: Any]] ?? [] {
+                guard let type = b["type"] as? String else { continue }
+                let body = b[type] as? [String: Any] ?? [:]
+                let text = Self.rich(body["rich_text"])
+                if type != "numbered_list_item" { number = 0 }
+                switch type {
+                case "heading_1": out.append(Line(heading: 1, indent: indent, text: text))
+                case "heading_2": out.append(Line(heading: 2, indent: indent, text: text))
+                case "heading_3": out.append(Line(heading: 3, indent: indent, text: text))
+                case "bulleted_list_item", "toggle": out.append(Line(bullet: "•", indent: indent, text: text))
+                case "numbered_list_item": number += 1; out.append(Line(bullet: "\(number).", indent: indent, text: text))
+                case "to_do": out.append(Line(bullet: (body["checked"] as? Bool ?? false) ? "☑" : "☐", indent: indent, text: text))
+                case "divider": out.append(Line(indent: indent, text: "———"))
+                case "table_row":
+                    let cells = (body["cells"] as? [Any] ?? []).map { Self.rich($0) }
+                    out.append(Line(indent: indent, text: cells.joined(separator: "  |  ")))
+                case "child_page": out.append(Line(bullet: "→", indent: indent, text: body["title"] as? String ?? "Page"))
+                default: if !text.isEmpty { out.append(Line(indent: indent, text: text)) }
+                }
+                if b["has_children"] as? Bool ?? false, type != "child_page", depth < 3, let child = b["id"] as? String {
+                    let flat = ["table", "column_list", "column", "synced_block"].contains(type)
+                    out += try await children(of: child, indent: indent + (flat ? 0 : 1), depth: depth + 1)
+                }
+            }
+            cursor = (json["has_more"] as? Bool ?? false) ? json["next_cursor"] as? String : nil
+        } while cursor != nil
+        return out
+    }
+}

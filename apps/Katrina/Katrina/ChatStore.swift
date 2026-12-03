@@ -98,6 +98,7 @@ final class ChatStore: ObservableObject {
             tool("github_status", "Every repo: open pull requests with check status, and the latest Actions runs.", [:]),
             tool("search", "Search projects, alerts, notes, links and facts from both Macs by keyword.", ["query": "string"]),
             tool("nightly_report", "The full text of last night's check from the Macs.", [:]),
+            tool("operator_brief", "The newest operator brief and nightly review from Notion, as text.", [:]),
             tool("keep_note", "Keep a one-sentence decision or reminder for Paul. Never a patient detail.",
                  ["topic": "string", "text": "string"]),
             tool("propose_mission", """
@@ -252,6 +253,13 @@ final class ChatStore: ObservableObject {
             return (hits.isEmpty ? "No match for \"\(q)\"." : hits.prefix(40).joined(separator: "\n"), false)
         case "nightly_report":
             return (brain.nightlyReport.isEmpty ? "No nightly report found in the PMPBrain folder." : String(brain.nightlyReport.prefix(8000)), false)
+        case "operator_brief":
+            let store = BriefStore.shared
+            guard store.hasToken else { return ("No Notion token is saved in Settings, so the briefs can't be read here.", false) }
+            let parts = BriefStore.Page.Kind.allCases.compactMap { kind in
+                store.newest(kind).map { "\($0.title)\n" + String(store.plainText($0).prefix(6000)) }
+            }
+            return (parts.isEmpty ? (store.error ?? "No brief has been loaded yet. Open the Tower and pull to refresh.") : parts.joined(separator: "\n\n"), false)
         case "keep_note":
             do {
                 try brain.addNote(topic: input["topic"] as? String ?? "note", text: input["text"] as? String ?? "")

@@ -30,7 +30,7 @@ struct TowerItem: Identifiable, Hashable {
     func hash(into h: inout Hasher) { h.combine(id) }
 }
 
-/// Builds the board from what the stores already hold. Pure: no network, no tokens.
+/// Builds the board from what the stores already hold. No network here: it only reads what the stores loaded.
 @MainActor
 enum TowerBoard {
     static func needsYou(brain: BrainStore, github: GitHubStore, sites: SiteMonitor) -> [TowerItem] {
@@ -174,6 +174,8 @@ enum TowerBoard {
             items.append(TowerItem(id: "a-\(a.machine)-\(a.area)-\(a.message)", level: .watch, icon: "eye",
                                    title: a.message, detail: a.area, source: "Nightly check · \(a.machine)"))
         }
+        // A brief or nightly review that didn't land in Notion.
+        items += BriefStore.shared.towerItems()
         return items.sorted { $0.level < $1.level }
     }
 
