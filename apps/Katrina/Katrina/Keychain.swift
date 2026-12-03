@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// Secrets live in the Keychain only: the Anthropic key, the GitHub token and the Mac pairing code.
+/// Secrets live in the Keychain only: the Anthropic key, the GitHub and Notion tokens and the Mac pairing code.
 enum Keychain {
     private static let service = "ca.pmphealthcare.katrina"
 
@@ -12,6 +12,11 @@ enum Keychain {
     static var githubToken: String? {
         get { read("github-token") }
         set { write("github-token", newValue) }
+    }
+    /// A Notion integration secret with read access to PMP Operator. Used only to read the briefs.
+    static var notionToken: String? {
+        get { read("notion-token") }
+        set { write("notion-token", newValue) }
     }
     /// 16 characters, no dashes, upper case. Signs every order sent to the Macs.
     static var pairingCode: String? {

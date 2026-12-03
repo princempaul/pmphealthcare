@@ -10,6 +10,7 @@ struct TowerView: View {
     @EnvironmentObject var brain: BrainStore
     @EnvironmentObject var github: GitHubStore
     @EnvironmentObject var sites: SiteMonitor
+    @EnvironmentObject var briefs: BriefStore
     @Binding var tab: Int
     @AppStorage("dismissed") private var dismissedRaw = ""
     @State private var path = NavigationPath()
@@ -28,6 +29,7 @@ struct TowerView: View {
                     header
                     gauges
                     needsSection
+                    if briefs.hasToken { briefsCard }
                     if !flights.isEmpty { flightSection }
                     fleetSection
                     if !sites.sites.isEmpty { sitesSection }
@@ -44,12 +46,17 @@ struct TowerView: View {
             #endif
             .toolbar {
                 ToolbarItem {
+                    Button { path.append(BriefsRoute()) } label: { Image(systemName: "newspaper") }
+                }
+                ToolbarItem {
                     Button { Task { await refreshAll() } } label: {
                         if github.busy { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.clockwise") }
                     }
                 }
             }
             .navigationDestination(for: MissionRef.self) { ref in MissionDetailView(ref: ref) }
+            .navigationDestination(for: BriefsRoute.self) { _ in BriefsView(tab: $tab, path: $path) }
+            .navigationDestination(for: BriefStore.Page.self) { p in BriefPageView(page: p) }
             .overlay(alignment: .bottom) { toastView }
             .confirmationDialog(confirm?.primary?.label ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
                                 titleVisibility: .visible, presenting: confirm) { item in
@@ -294,6 +301,31 @@ struct TowerView: View {
         }
     }
 
+    private var briefsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: "Briefs", trailing: briefs.lastRead.map { "read " + $0.formatted(date: .omitted, time: .shortened) })
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(BriefStore.Page.Kind.allCases, id: \.self) { kind in
+                    if let p = briefs.newest(kind) {
+                        Button { path.append(p) } label: {
+                            HStack {
+                                Image(systemName: kind == .brief ? "sun.max" : "moon.stars").foregroundStyle(Theme.accent).frame(width: 24)
+                                Text(kind.rawValue).font(.subheadline)
+                                Spacer()
+                                Text(p.day).font(Theme.mono).foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Button("All briefs") { path.append(BriefsRoute()) }.font(.footnote)
+            }
+            .card()
+        }
+    }
+
     @ViewBuilder
     private var toastView: some View {
         if let toast {
@@ -342,7 +374,8 @@ struct TowerView: View {
     private func refreshAll() async {
         async let a: Void = Dispatcher.refresh(brain: brain, github: github)
         async let b: Void = sites.refresh()
-        _ = await (a, b)
+        async let c: Void = briefs.refresh()
+        _ = await (a, b, c)
     }
 }
 

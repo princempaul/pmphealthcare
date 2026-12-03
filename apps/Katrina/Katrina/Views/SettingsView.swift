@@ -6,6 +6,7 @@ struct SettingsView: View {
     @EnvironmentObject var github: GitHubStore
     @EnvironmentObject var sites: SiteMonitor
     @EnvironmentObject var np: NPSession
+    @EnvironmentObject var briefs: BriefStore
     @AppStorage("np.sources") private var npSources = ClinicAssistant.defaultSources
     @AppStorage("appearance") private var appearance = 2
     @AppStorage("sites") private var siteList = SiteMonitor.defaultList
@@ -13,6 +14,7 @@ struct SettingsView: View {
     @AppStorage("speak.replies") private var speakReplies = false
     @State private var key = ""
     @State private var token = ""
+    @State private var notion = ""
     @State private var code = ""
     @State private var codeError: String?
     @State private var hasKey = Keychain.apiKey != nil
@@ -75,6 +77,24 @@ struct SettingsView: View {
                     }
                 } header: { Text("GitHub") } footer: {
                     Text("Nothing to set up: the iMac watches GitHub with the login it already uses for git, and merges, re-runs and opens PRs when you tap. A token here is optional; it makes GitHub refresh straight from the phone.")
+                }
+
+                Section {
+                    if briefs.hasToken {
+                        LabeledContent("Notion token", value: "Saved in Keychain")
+                        if let e = briefs.error {
+                            Text(e).font(.footnote).foregroundStyle(Theme.watch)
+                        } else if let t = briefs.checked {
+                            LabeledContent("Pages found", value: "\(briefs.pages.count) · \(t.formatted(date: .omitted, time: .shortened))")
+                        }
+                        Button("Check now") { Task { await briefs.refresh() } }.disabled(briefs.busy)
+                        Button("Remove token", role: .destructive) { briefs.setToken(nil) }
+                    } else {
+                        SecureField("ntn_…", text: $notion)
+                        Button("Save token") { briefs.setToken(notion); notion = ""; Task { await briefs.refresh() } }.disabled(notion.isEmpty)
+                    }
+                } header: { Text("Briefs (Notion)") } footer: {
+                    Text("Shows your morning operator brief and nightly review on the Tower, and flags a day when one is missing. In Notion make an internal integration with read access only, copy its secret here, then add that integration to the PMP Operator page under Connections. The app only reads.")
                 }
 
                 Section {

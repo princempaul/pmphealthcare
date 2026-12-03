@@ -5,12 +5,17 @@ detail, no keys, no account ids (this repo is public).
 
 ## Where things stand
 
-- 2026-12-01, branch `claude/jolly-archimedes-3mu9i4` (draft PR, not merged until Paul says so):
-  Katrina PA gets a learning log on the NP desk (kept on the device, identifier check on save);
-  `uninstall.sh` now stops the Jane desk service; `build-installer.sh` packs the Jane files and
-  refuses to replace a git checkout. Checked: `bash -n` on both scripts. Not checked: the Swift
-  beyond the CI build, and nothing on a Mac. `pmp-brain-installer.command` was not rebuilt.
-- Katrina PA: TestFlight build 101 is the latest. Nothing since build 78 has run on a phone.
+- 2026-12-03, branch `claude/jolly-archimedes-3mu9i4` (draft PR, not merged until Paul says so):
+  Katrina PA gets a Briefs screen. It reads the newest "Operator brief" and "Nightly review" pages
+  from Notion with a read-only integration token Paul saves in Settings (Keychain), shows them on
+  the Tower, and raises a Tower item when today's brief or last night's review is missing. Dispatch
+  can read them too (`operator_brief`). Checked: CI build only. Not checked: against live Notion,
+  because the token exists only on Paul's phone.
+- 2026-12-03: `main` now exists in this repo, at the default branch's head. The 23:30 review and
+  the daily memory task had failed for two nights because their session clones `main` and there was
+  none. Nobody works on `main`; the default branch is still the one the Macs follow. Keep `main`
+  or the nightly tasks stop again.
+- Katrina PA: TestFlight build 105 is the latest. Nothing since build 78 has run on a phone.
 - Waiting on Paul: whether the NP desk may accept the word "OHIP" and cancer staging (loosens a
   guard, so left alone); missions can run code with no sandbox; iCloud agent sync and the pairing
   code are unsigned.
