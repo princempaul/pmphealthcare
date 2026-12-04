@@ -5,6 +5,16 @@ detail, no keys, no account ids (this repo is public).
 
 ## Where things stand
 
+- 2026-12-04, branch `claude/jolly-archimedes-3mu9i4` (draft PR #31, not merged until Paul says so):
+  Katrina PA gets three things. Today: the device calendar on the Tower with overlap flags (event
+  names never leave the device or reach Claude). Deadlines: renewals and filings kept on the
+  device, with reminders 30, 7 and 1 day ahead. Reports: every dated page the agents file in
+  Notion (site checks, SEO sprints, scouts) next to the briefs, and readable from Dispatch
+  (`agent_report`). Checked: CI build only.
+- 2026-12-04: the nightly review still fails with a repo setup error even though `main` exists in
+  all three repos. Its session (the long "project database" one) looks stuck on the old error and
+  holds about 800k tokens of context. Proposed to Paul: replace it with a task that starts a fresh
+  session each night. Not done: scheduled tasks are his call.
 - 2026-12-03: PR #30 merged. Katrina PA has a Briefs screen. It reads the newest "Operator brief"
   and "Nightly review" pages from Notion with a read-only integration token Paul saves in Settings
   (Keychain), keeps the last copy on the device, shows them on the Tower, and raises a Tower item

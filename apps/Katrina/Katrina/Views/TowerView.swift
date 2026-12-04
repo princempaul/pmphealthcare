@@ -11,6 +11,8 @@ struct TowerView: View {
     @EnvironmentObject var github: GitHubStore
     @EnvironmentObject var sites: SiteMonitor
     @EnvironmentObject var briefs: BriefStore
+    @EnvironmentObject var calendar: CalendarStore
+    @EnvironmentObject var deadlines: DeadlineStore
     @Binding var tab: Int
     @AppStorage("dismissed") private var dismissedRaw = ""
     @State private var path = NavigationPath()
@@ -29,7 +31,9 @@ struct TowerView: View {
                     header
                     gauges
                     needsSection
+                    if calendar.enabled { todayCard }
                     if briefs.hasToken { briefsCard }
+                    deadlinesCard
                     if !flights.isEmpty { flightSection }
                     fleetSection
                     if !sites.sites.isEmpty { sitesSection }
@@ -55,6 +59,7 @@ struct TowerView: View {
                 }
             }
             .navigationDestination(for: MissionRef.self) { ref in MissionDetailView(ref: ref) }
+            .navigationDestination(for: DeadlinesRoute.self) { _ in DeadlinesView() }
             .navigationDestination(for: BriefsRoute.self) { _ in BriefsView(tab: $tab, path: $path) }
             .navigationDestination(for: BriefStore.Page.self) { p in BriefPageView(page: p) }
             .overlay(alignment: .bottom) { toastView }
@@ -301,11 +306,56 @@ struct TowerView: View {
         }
     }
 
+    private var todayCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: "Today", trailing: calendar.today.isEmpty ? nil : "\(calendar.today.count)")
+            VStack(alignment: .leading, spacing: 10) {
+                if calendar.today.isEmpty { Text("Nothing on your calendar today.").font(.subheadline).foregroundStyle(.secondary) }
+                ForEach(calendar.today.prefix(8)) { e in eventRow(e) }
+                if !calendar.tomorrow.isEmpty {
+                    Divider()
+                    Text("TOMORROW").font(Theme.monoSmall).foregroundStyle(.secondary)
+                    ForEach(calendar.tomorrow.prefix(5)) { e in eventRow(e) }
+                }
+            }
+            .card()
+        }
+    }
+
+    private func eventRow(_ e: CalendarStore.Item) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(e.allDay ? "all day" : CalendarStore.time(e.start)).font(Theme.mono)
+                .foregroundStyle(e.clash ? Theme.watch : .secondary).frame(width: 70, alignment: .leading)
+            Text(e.title).font(.subheadline).lineLimit(2)
+            Spacer()
+            if e.clash { Image(systemName: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(Theme.watch) }
+        }
+        .opacity(!e.allDay && e.end < Date() ? 0.45 : 1)
+    }
+
+    private var deadlinesCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: "Deadlines", trailing: deadlines.items.isEmpty ? nil : "\(deadlines.items.count)")
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(deadlines.items.prefix(3)) { d in
+                    let n = DeadlineStore.days(until: d.due)
+                    HStack {
+                        Text(d.title).font(.subheadline).lineLimit(1)
+                        Spacer()
+                        Text(DeadlineStore.phrase(n)).font(Theme.monoSmall).foregroundStyle(n <= 3 ? Theme.action : n <= 14 ? Theme.watch : .secondary)
+                    }
+                }
+                Button(deadlines.items.isEmpty ? "Add renewals and filing dates" : "All deadlines") { path.append(DeadlinesRoute()) }.font(.footnote)
+            }
+            .card()
+        }
+    }
+
     private var briefsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionLabel(text: "Briefs", trailing: briefs.lastRead.map { "read " + $0.formatted(date: .omitted, time: .shortened) })
             VStack(alignment: .leading, spacing: 12) {
-                ForEach(BriefStore.Page.Kind.allCases, id: \.self) { kind in
+                ForEach(BriefStore.Page.Kind.core, id: \.self) { kind in
                     if let p = briefs.newest(kind) {
                         Button { path.append(p) } label: {
                             HStack {
@@ -320,7 +370,7 @@ struct TowerView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                Button("All briefs") { path.append(BriefsRoute()) }.font(.footnote)
+                Button(briefs.latestReports.isEmpty ? "All briefs" : "All briefs and \(briefs.latestReports.count) other reports") { path.append(BriefsRoute()) }.font(.footnote)
             }
             .card()
         }
@@ -375,6 +425,7 @@ struct TowerView: View {
         async let a: Void = Dispatcher.refresh(brain: brain, github: github)
         async let b: Void = sites.refresh()
         async let c: Void = briefs.refresh()
+        calendar.reload()
         _ = await (a, b, c)
     }
 }
