@@ -42,11 +42,18 @@ final class CalendarStore: ObservableObject {
     }
 
     func reload() {
-        guard enabled, authorized else { today = []; tomorrow = []; return }
+        guard enabled else { today = []; tomorrow = []; return }
+        guard authorized else {
+            // Access was taken away in the system settings: say so instead of showing an empty day.
+            today = []; tomorrow = []; denied = true
+            enabled = false
+            UserDefaults.standard.set(false, forKey: "calendar.on")
+            return
+        }
         if !watching {
             watching = true
             NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.reload() }
+                Task { @MainActor in self?.reloadSoon() }
             }
         }
         let cal = Calendar.current
@@ -54,6 +61,17 @@ final class CalendarStore: ObservableObject {
         guard let mid = cal.date(byAdding: .day, value: 1, to: start), let end = cal.date(byAdding: .day, value: 2, to: start) else { return }
         today = items(from: start, to: mid)
         tomorrow = items(from: mid, to: end)
+    }
+
+    private var pending: Task<Void, Never>?
+
+    /// A calendar sync can fire many change notices in a row; read once after they settle.
+    private func reloadSoon() {
+        pending?.cancel()
+        pending = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { self?.reload() }
+        }
     }
 
     private func items(from: Date, to: Date) -> [Item] {
@@ -68,8 +86,15 @@ final class CalendarStore: ObservableObject {
         }
         out.sort { ($0.allDay ? 0 : 1, $0.start) < ($1.allDay ? 0 : 1, $1.start) }
         // Two timed events that overlap. All-day entries (holidays, old vacation blocks) don't count.
-        for i in out.indices where !out[i].allDay {
-            for j in out.indices where j > i && !out[j].allDay && out[i].start < out[j].end && out[j].start < out[i].end {
+        // Only the part of an entry inside this day counts, and an entry with no length can't clash.
+        func span(_ e: Item) -> (Date, Date)? {
+            let s = max(e.start, from), t = min(e.end, to)
+            return (!e.allDay && t > s) ? (s, t) : nil
+        }
+        for i in out.indices {
+            guard let a = span(out[i]) else { continue }
+            for j in out.indices where j > i {
+                guard let b = span(out[j]), a.0 < b.1, b.0 < a.1 else { continue }
                 out[i].clash = true
                 out[j].clash = true
             }

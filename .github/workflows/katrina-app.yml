@@ -137,6 +137,69 @@ jobs:
         if: failure()
         run: grep -hE "error:" -A3 apps/Katrina/archive.log apps/Katrina/export.log 2>/dev/null | head -150 || true
 
+  testflight-mac:
+    # The Mac build of the same app. It runs after the iPhone upload and can never block it:
+    # if Apple refuses the Mac build, the run still passes and this job shows the reason.
+    if: github.event_name == 'workflow_dispatch' && inputs.step != 'testers only'
+    needs: testflight
+    continue-on-error: true
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || vars.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID || vars.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || vars.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the pinned Xcode and generate the project
+        run: |
+          X="/Applications/Xcode_${XCODE}.app"
+          if [ ! -d "$X" ]; then echo "::warning::Xcode ${XCODE} is gone from this runner; using the newest instead."; X=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -viE 'beta|candidate|_rc' | sort -V | tail -1); fi
+          [ -n "$X" ] && sudo xcode-select -s "$X"
+          xcodebuild -version
+          brew install xcodegen
+          cd apps/Katrina && xcodegen generate
+
+      - name: Archive for Mac (signed to run locally; the export step signs it for the store)
+        run: |
+          set -o pipefail
+          mkdir -p ~/private_keys
+          printf '%s' "$ASC_KEY_P8" > ~/private_keys/AuthKey_${ASC_KEY_ID}.p8
+          cd apps/Katrina
+          # "-" signs without a certificate, so no new Apple certificate is made here, and the sandbox
+          # entitlements the Mac App Store requires stay inside the app for the export to carry over.
+          xcodebuild archive -project Katrina.xcodeproj -scheme Katrina \
+            -destination 'generic/platform=macOS' -archivePath build/KatrinaMac.xcarchive \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual PROVISIONING_PROFILE_SPECIFIER="" \
+            2>&1 | tee archive.log | grep -E "error:|\*\* ARCHIVE" || true
+          grep -q "ARCHIVE SUCCEEDED" archive.log
+
+      - name: Upload the Mac build to TestFlight
+        run: |
+          set -o pipefail
+          cd apps/Katrina
+          cp ExportOptions.plist build/ExportOptions.plist
+          /usr/libexec/PlistBuddy -c "Add :teamID string $APPLE_TEAM_ID" build/ExportOptions.plist
+          xcodebuild -exportArchive -archivePath build/KatrinaMac.xcarchive \
+            -exportOptionsPlist build/ExportOptions.plist -exportPath build/export-mac \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/private_keys/AuthKey_${ASC_KEY_ID}.p8 \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            2>&1 | tee export.log | grep -E "error:|Upload|EXPORT" || true
+          grep -qE "EXPORT SUCCEEDED|Upload succeeded" export.log
+          echo "Uploaded Mac build ${{ github.run_number }}."
+
+      - name: Remove the key file
+        if: always()
+        run: rm -rf ~/private_keys
+
+      - name: Show the errors
+        if: failure()
+        run: grep -hE "error:" -A3 apps/Katrina/archive.log apps/Katrina/export.log 2>/dev/null | head -150 || true
+
   testers:
     # Internal TestFlight group "Me" with every build, and the account's Admin users in it.
     needs: testflight

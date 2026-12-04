@@ -30,6 +30,10 @@ struct DeadlinesView: View {
                             .foregroundStyle(n <= 3 ? Theme.action : n <= 14 ? Theme.watch : .secondary)
                     }
                 }
+                .contextMenu {
+                    Button(d.yearly ? "Done this year" : "Done") { deadlines.markDone(d) }
+                    Button("Delete", role: .destructive) { deadlines.delete(d) }
+                }
                 .swipeActions(edge: .trailing) {
                     Button("Delete", role: .destructive) { deadlines.delete(d) }
                     Button(d.yearly ? "Done this year" : "Done") { deadlines.markDone(d) }.tint(Theme.ok)
@@ -69,6 +73,12 @@ struct DeadlineEditor: View {
                     TextField("Where to do it, what you need", text: $draft.note, axis: .vertical).lineLimit(2...5)
                 }
                 if let problem { Section { Text(problem).font(.footnote).foregroundStyle(Theme.action) } }
+                if deadlines.items.contains(where: { $0.id == draft.id }) {
+                    Section {
+                        Button(draft.yearly ? "Done this year" : "Done") { deadlines.markDone(draft); dismiss() }
+                        Button("Delete", role: .destructive) { deadlines.delete(draft); dismiss() }
+                    }
+                }
             }
             .navigationTitle("Deadline")
             .toolbar {

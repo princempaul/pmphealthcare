@@ -40,6 +40,8 @@ final class BriefStore: ObservableObject {
 
     /// Goes up when the token changes, so an answer for the old token is thrown away.
     private var generation = 0
+    /// The Notion page the briefs live under. Other reports are taken from the same place only.
+    private var home: String?
 
     /// The last briefs read, kept on the device so they open with no signal. Briefs hold no patient detail.
     private struct Saved: Codable { var pages: [Page]; var reports: [Page]?; var lines: [String: [Line]]; var read: Date }
@@ -68,7 +70,7 @@ final class BriefStore: ObservableObject {
     /// The newest page of each other report, most recent first.
     var latestReports: [Page] {
         var seen = Set<String>()
-        return reports.filter { seen.insert($0.name).inserted }
+        return reports.filter { seen.insert($0.name.lowercased()).inserted }
     }
 
     func setToken(_ t: String?) {
@@ -230,6 +232,7 @@ final class BriefStore: ObservableObject {
             let json = try await call("search", body: body)
             for r in json["results"] as? [[String: Any]] ?? [] {
                 guard let id = r["id"] as? String, let title = Self.title(of: r), title.hasPrefix(kind.rawValue) else { continue }
+                if kind == .brief, home == nil, title.wholeMatch(of: #/.+\d{4}-\d{2}-\d{2}/#) != nil { home = Self.parent(of: r) }
                 // "Operator brief — 2026-12-03". Anything without a date at the end (the run reference page) is skipped.
                 let day = String(title.suffix(10))
                 guard day.wholeMatch(of: #/\d{4}-\d{2}-\d{2}/#) != nil else { continue }
@@ -248,7 +251,9 @@ final class BriefStore: ObservableObject {
         var out: [Page] = []
         var cursor: String?
         var rounds = 0
-        let core = Set(Page.Kind.core.map(\.rawValue))
+        let core = Page.Kind.core.map(\.rawValue)
+        // Without a known home there is no safe way to tell an agent report from any other dated page.
+        guard let home else { return [] }
         repeat {
             var body: [String: Any] = [
                 "filter": ["property": "object", "value": "page"],
@@ -261,14 +266,19 @@ final class BriefStore: ObservableObject {
                 guard let id = r["id"] as? String, let title = Self.title(of: r),
                       let m = title.wholeMatch(of: #/(.+?)\s*[—–-]\s*(\d{4}-\d{2}-\d{2})/#) else { continue }
                 let name = String(m.1).trimmingCharacters(in: .whitespaces)
-                guard !name.isEmpty, !core.contains(name) else { continue }
+                guard !name.isEmpty, !core.contains(where: { name.hasPrefix($0) }), Self.parent(of: r) == home else { continue }
                 out.append(Page(id: id, kind: .other, day: String(m.2), url: (r["url"] as? String).flatMap(URL.init(string:)),
                                 edited: r["last_edited_time"] as? String ?? "", name: name))
             }
             cursor = (json["has_more"] as? Bool ?? false) ? json["next_cursor"] as? String : nil
             rounds += 1
-        } while cursor != nil && rounds < 2
+        } while cursor != nil && rounds < 5
         return Array(out.sorted { ($0.day, $0.edited) > ($1.day, $1.edited) }.prefix(80))
+    }
+
+    private static func parent(of page: [String: Any]) -> String? {
+        let p = page["parent"] as? [String: Any] ?? [:]
+        return (p["page_id"] ?? p["database_id"] ?? p["data_source_id"]) as? String
     }
 
     private static func title(of page: [String: Any]) -> String? {

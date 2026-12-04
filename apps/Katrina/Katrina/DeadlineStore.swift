@@ -37,8 +37,13 @@ final class DeadlineStore: ObservableObject {
         if Privacy.looksLikeIdentifier(d.title) || Privacy.looksLikeIdentifier(d.note) {
             return "That looks like a personal identifier. Keep deadlines to business and licence dates."
         }
+        if !items.contains(where: { $0.id == d.id }), items.count >= 20 {
+            return "Twenty is the limit, so every reminder can be scheduled. Remove one you no longer need."
+        }
         items.removeAll { $0.id == d.id }
         items.append(d)
+        // Reminders need permission even when Tower alerts are switched off.
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
         persist()
         return nil
     }
