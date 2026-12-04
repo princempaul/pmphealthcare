@@ -11,6 +11,9 @@ struct KatrinaApp: App {
     @StateObject private var sites = SiteMonitor.shared
     @StateObject private var np = NPSession.shared
     @StateObject private var briefs = BriefStore.shared
+    @StateObject private var calendar = CalendarStore.shared
+    @StateObject private var deadlines = DeadlineStore.shared
+    @AppStorage("nav.tab") private var tab = 0
     @AppStorage("appearance") private var appearance = 2   // 0 system, 1 light, 2 dark (the tower default)
     @Environment(\.scenePhase) private var phase
 
@@ -19,7 +22,7 @@ struct KatrinaApp: App {
     init() { NotificationRouter.register() }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: "main") {
             RootView()
                 .environmentObject(brain)
                 .environmentObject(chat)
@@ -27,6 +30,8 @@ struct KatrinaApp: App {
                 .environmentObject(sites)
                 .environmentObject(np)
                 .environmentObject(briefs)
+                .environmentObject(calendar)
+                .environmentObject(deadlines)
                 .tint(Theme.accent)
                 .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
                 .task(id: phase) { await liveLoop() }
@@ -41,6 +46,24 @@ struct KatrinaApp: App {
             CommandGroup(after: .newItem) {
                 Button("Refresh") { Task { await refreshAll() } }.keyboardShortcut("r")
             }
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { tab = 4 }.keyboardShortcut(",")
+            }
+            CommandMenu("Go") {
+                ForEach(Array(AppSection.all.enumerated()), id: \.element.id) { n, s in
+                    Button(s.title) { tab = s.id }.keyboardShortcut(KeyEquivalent(Character("\(n + 1)")))
+                }
+            }
+        }
+        #endif
+        #if os(macOS)
+        // A small tower in the menu bar: how many things need Paul, without opening the window.
+        MenuBarExtra {
+            MenuBarView().environmentObject(brain).environmentObject(github).environmentObject(sites).environmentObject(briefs)
+        } label: {
+            let n = TowerBoard.needsYou(brain: brain, github: github, sites: sites).filter { $0.level == .action }.count
+            Image(systemName: n > 0 ? "exclamationmark.circle.fill" : "dot.radiowaves.left.and.right")
+            if n > 0 { Text("\(n)") }
         }
         #endif
     }
@@ -55,6 +78,7 @@ struct KatrinaApp: App {
             if github.hasToken { if tick % 4 == 0 { await github.refresh(slugs: slugs) } }
             else { Dispatcher.adoptGitHub(brain: brain, github: github) }
             if tick % 8 == 0 { await sites.refresh() }
+            if tick % 20 == 0 { calendar.reload() }
             if tick % 80 == 0 { await briefs.refresh() }   // every 20 minutes
             Notifier.update(with: TowerBoard.needsYou(brain: brain, github: github, sites: sites))
             tick += 1

@@ -30,6 +30,7 @@ targets:
         LSApplicationCategoryType: public.app-category.productivity
         UIBackgroundModes: [fetch]
         NSMicrophoneUsageDescription: Katrina listens when you tap the microphone or use Talk mode, so you can speak instead of type.
+        NSCalendarsFullAccessUsageDescription: Katrina shows today and tomorrow from your calendar on the Tower and flags overlaps. Events stay on this device.
         NSFaceIDUsageDescription: Face ID opens the NP desk so only you can see it.
         NSSpeechRecognitionUsageDescription: Your words are turned into text on this device where possible, so Katrina can act on what you say.
         INAlternativeAppNames:
@@ -42,6 +43,7 @@ targets:
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true
         com.apple.security.device.audio-input: true
+        com.apple.security.personal-information.calendars: true
         com.apple.security.files.user-selected.read-write: true
         com.apple.security.files.bookmarks.app-scope: true
     settings:

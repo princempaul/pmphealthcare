@@ -5,17 +5,28 @@ detail, no keys, no account ids (this repo is public).
 
 ## Where things stand
 
-- 2026-12-03, branch `claude/jolly-archimedes-3mu9i4` (draft PR, not merged until Paul says so):
-  Katrina PA gets a Briefs screen. It reads the newest "Operator brief" and "Nightly review" pages
-  from Notion with a read-only integration token Paul saves in Settings (Keychain), shows them on
-  the Tower, and raises a Tower item when today's brief or last night's review is missing. Dispatch
-  can read them too (`operator_brief`). Checked: CI build only. Not checked: against live Notion,
-  because the token exists only on Paul's phone.
+- 2026-12-04, branch `claude/jolly-archimedes-3mu9i4` (draft PR #31, not merged until Paul says so):
+  Katrina PA gets three things. Today: the device calendar on the Tower with overlap flags (event
+  names never leave the device or reach Claude). Deadlines: renewals and filings kept on the
+  device, with reminders 30, 7 and 1 day ahead. Reports: every dated page the agents file in
+  Notion (site checks, SEO sprints, scouts) next to the briefs, and readable from Dispatch
+  (`agent_report`). Checked: CI build only.
+- 2026-12-04: the nightly review still fails with a repo setup error even though `main` exists in
+  all three repos. Its session (the long "project database" one) looks stuck on the old error and
+  holds about 800k tokens of context. Proposed to Paul: replace it with a task that starts a fresh
+  session each night. Not done: scheduled tasks are his call.
+- 2026-12-03: PR #30 merged. Katrina PA has a Briefs screen. It reads the newest "Operator brief"
+  and "Nightly review" pages from Notion with a read-only integration token Paul saves in Settings
+  (Keychain), keeps the last copy on the device, shows them on the Tower, and raises a Tower item
+  when today's brief or last night's review is missing. Dispatch can read them too
+  (`operator_brief`). Not checked: against live Notion, because the token exists only on Paul's
+  phone.
 - 2026-12-03: `main` now exists in this repo, at the default branch's head. The 23:30 review and
   the daily memory task had failed for two nights because their session clones `main` and there was
-  none. Nobody works on `main`; the default branch is still the one the Macs follow. Keep `main`
-  or the nightly tasks stop again.
-- Katrina PA: TestFlight build 105 is the latest. Nothing since build 78 has run on a phone.
+  none. Nobody works on `main` and it is behind the default branch, which is still the one the Macs
+  follow. Keep `main` or the nightly tasks stop again. First run with it: the night of Dec 3.
+- Katrina PA: TestFlight build 112 is the latest. GitHub often cancels the Mac build job for lack
+  of a runner; that is their capacity, not the code, and one re-run has passed each time. Nothing since build 78 has run on a phone.
 - Waiting on Paul: whether the NP desk may accept the word "OHIP" and cancer staging (loosens a
   guard, so left alone); missions can run code with no sandbox; iCloud agent sync and the pairing
   code are unsigned.

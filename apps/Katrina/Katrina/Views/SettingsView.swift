@@ -7,6 +7,7 @@ struct SettingsView: View {
     @EnvironmentObject var sites: SiteMonitor
     @EnvironmentObject var np: NPSession
     @EnvironmentObject var briefs: BriefStore
+    @EnvironmentObject var calendar: CalendarStore
     @AppStorage("np.sources") private var npSources = ClinicAssistant.defaultSources
     @AppStorage("appearance") private var appearance = 2
     @AppStorage("sites") private var siteList = SiteMonitor.defaultList
@@ -80,6 +81,19 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle("Show my calendar on the Tower", isOn: Binding(get: { calendar.enabled }, set: { on in
+                        if on { Task { await calendar.turnOn() } } else { calendar.turnOff() }
+                    }))
+                    if calendar.denied {
+                        Text("Calendar access is off for Katrina PA. Turn it on in the device's Settings under Privacy, then Calendars.")
+                            .font(.footnote).foregroundStyle(Theme.watch)
+                    }
+                    NavigationLink("Deadlines and renewals") { DeadlinesView() }
+                } header: { Text("Today") } footer: {
+                    Text("Reads the calendars already on this device and flags two entries that overlap. Event names stay on the device: they are never sent to Claude or put in a notification. Deadlines are also kept here only.")
+                }
+
+                Section {
                     if briefs.hasToken {
                         LabeledContent("Notion token", value: "Saved in Keychain")
                         if let e = briefs.error {
@@ -93,7 +107,7 @@ struct SettingsView: View {
                         SecureField("ntn_…", text: $notion)
                         Button("Save token") { briefs.setToken(notion); notion = ""; Task { await briefs.refresh() } }.disabled(notion.isEmpty)
                     }
-                } header: { Text("Briefs (Notion)") } footer: {
+                } header: { Text("Briefs and reports (Notion)") } footer: {
                     Text("Shows your morning operator brief and nightly review on the Tower, and flags a day when one is missing. In Notion make an internal integration with read access only, copy its secret here, then add that integration to the PMP Operator page under Connections. The app only reads.")
                 }
 

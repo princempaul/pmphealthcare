@@ -23,7 +23,7 @@ struct BriefsView: View {
                     Section { Label("Saved copy from \(read.formatted(date: .abbreviated, time: .shortened)). Pull down to refresh.", systemImage: "icloud.slash").font(.footnote).foregroundStyle(.secondary) }
                 }
                 Section("Latest") {
-                    ForEach(BriefStore.Page.Kind.allCases, id: \.self) { kind in
+                    ForEach(BriefStore.Page.Kind.core, id: \.self) { kind in
                         if let p = briefs.newest(kind) {
                             NavigationLink(value: p) { row(p, fresh: isFresh(p)) }
                         } else if briefs.lastRead != nil {
@@ -31,10 +31,17 @@ struct BriefsView: View {
                         }
                     }
                 }
-                let older = briefs.pages.filter { p in briefs.newest(p.kind) != p }
+                if !briefs.latestReports.isEmpty {
+                    Section("Other reports") {
+                        ForEach(briefs.latestReports) { p in NavigationLink(value: p) { row(p, fresh: nil) } }
+                    }
+                }
+                let latest = Set(briefs.latestReports.map(\.id))
+                let older = (briefs.pages.filter { p in briefs.newest(p.kind) != p } + briefs.reports.filter { !latest.contains($0.id) })
+                    .sorted { ($0.day, $0.edited) > ($1.day, $1.edited) }.prefix(60)
                 if !older.isEmpty {
                     Section("Earlier") {
-                        ForEach(older) { p in NavigationLink(value: p) { row(p, fresh: nil) } }
+                        ForEach(Array(older)) { p in NavigationLink(value: p) { row(p, fresh: nil) } }
                     }
                 }
             }
@@ -52,9 +59,9 @@ struct BriefsView: View {
 
     private func row(_ p: BriefStore.Page, fresh: Bool?) -> some View {
         HStack {
-            Image(systemName: p.kind == .brief ? "sun.max" : "moon.stars").foregroundStyle(Theme.accent).frame(width: 26)
+            Image(systemName: p.kind == .brief ? "sun.max" : p.kind == .review ? "moon.stars" : "doc.text").foregroundStyle(Theme.accent).frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
-                Text(p.kind.rawValue)
+                Text(p.label)
                 Text(p.day).font(Theme.mono).foregroundStyle(.secondary)
             }
             Spacer()

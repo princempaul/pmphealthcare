@@ -176,6 +176,8 @@ enum TowerBoard {
         }
         // A brief or nightly review that didn't land in Notion.
         items += BriefStore.shared.towerItems()
+        // Calendar overlaps and dates that are coming due.
+        items += CalendarStore.shared.towerItems() + DeadlineStore.shared.towerItems()
         return items.sorted { $0.level < $1.level }
     }
 

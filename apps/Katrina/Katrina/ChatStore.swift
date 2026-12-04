@@ -99,6 +99,8 @@ final class ChatStore: ObservableObject {
             tool("search", "Search projects, alerts, notes, links and facts from both Macs by keyword.", ["query": "string"]),
             tool("nightly_report", "The full text of last night's check from the Macs.", [:]),
             tool("operator_brief", "The newest operator brief and nightly review from Notion, as text.", [:]),
+            tool("agent_report", "The newest copy of another scheduled report filed in Notion (website health check, SEO sprint, career scout, money close and so on). Pass part of its name; an empty or unknown name returns the list.",
+                 ["name": "string"]),
             tool("keep_note", "Keep a one-sentence decision or reminder for Paul. Never a patient detail.",
                  ["topic": "string", "text": "string"]),
             tool("propose_mission", """
@@ -256,10 +258,20 @@ final class ChatStore: ObservableObject {
         case "operator_brief":
             let store = BriefStore.shared
             guard store.hasToken else { return ("No Notion token is saved in Settings, so the briefs can't be read here.", false) }
-            let parts = BriefStore.Page.Kind.allCases.compactMap { kind in
+            let parts = BriefStore.Page.Kind.core.compactMap { kind in
                 store.newest(kind).map { "\($0.title)\n" + String(store.plainText($0).prefix(6000)) }
             }
             return (parts.isEmpty ? (store.error ?? "No brief has been loaded yet. Open the Tower and pull to refresh.") : parts.joined(separator: "\n\n"), false)
+        case "agent_report":
+            let store = BriefStore.shared
+            guard store.hasToken else { return ("No Notion token is saved in Settings, so reports can't be read here.", false) }
+            let want = (input["name"] as? String ?? "").lowercased()
+            let list = store.latestReports
+            if !want.isEmpty, let p = list.first(where: { $0.name.lowercased().contains(want) }) {
+                let text = store.plainText(p)
+                return ("\(p.title)\n" + (text.isEmpty ? "The text isn't loaded on this device yet. Paul can open it under Briefs." : String(text.prefix(6000))), false)
+            }
+            return (list.isEmpty ? "No other reports are loaded." : "Reports available: " + list.map { "\($0.name) (\($0.day))" }.joined(separator: "; "), false)
         case "keep_note":
             do {
                 try brain.addNote(topic: input["topic"] as? String ?? "note", text: input["text"] as? String ?? "")

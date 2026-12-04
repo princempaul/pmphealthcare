@@ -7,13 +7,19 @@ final class BriefStore: ObservableObject {
     static let shared = BriefStore()
 
     struct Page: Identifiable, Hashable, Codable {
-        enum Kind: String, CaseIterable, Codable { case brief = "Operator brief", review = "Nightly review" }
+        enum Kind: String, CaseIterable, Codable {
+            case brief = "Operator brief", review = "Nightly review", other = "Report"
+            /// The two the Tower watches for.
+            static let core: [Kind] = [.brief, .review]
+        }
         let id: String
         let kind: Kind
         let day: String              // YYYY-MM-DD, taken from the page title
         let url: URL?
         var edited: String = ""      // ISO time from Notion; settles which of two same-day pages is newer
-        var title: String { "\(kind.rawValue) · \(day)" }
+        var name: String = ""        // for other reports: the title before the date, e.g. "SEO Sprint"
+        var label: String { name.isEmpty ? kind.rawValue : name }
+        var title: String { "\(label) · \(day)" }
     }
 
     struct Line: Hashable, Codable {
@@ -24,6 +30,8 @@ final class BriefStore: ObservableObject {
     }
 
     @Published private(set) var pages: [Page] = []
+    /// Everything else the agents file in Notion with a dated title: site checks, SEO sprints, the money close.
+    @Published private(set) var reports: [Page] = []
     @Published private(set) var lines: [String: [Line]] = [:]
     @Published private(set) var checked: Date?
     @Published private(set) var error: String?
@@ -32,9 +40,11 @@ final class BriefStore: ObservableObject {
 
     /// Goes up when the token changes, so an answer for the old token is thrown away.
     private var generation = 0
+    /// The Notion page the briefs live under. Other reports are taken from the same place only.
+    private var home: String?
 
     /// The last briefs read, kept on the device so they open with no signal. Briefs hold no patient detail.
-    private struct Saved: Codable { var pages: [Page]; var lines: [String: [Line]]; var read: Date }
+    private struct Saved: Codable { var pages: [Page]; var reports: [Page]?; var lines: [String: [Line]]; var read: Date }
     private static var cacheFile: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("briefs.json")
     }
@@ -44,18 +54,24 @@ final class BriefStore: ObservableObject {
     private init() {
         guard hasToken, let f = Self.cacheFile, let d = try? Data(contentsOf: f),
               let saved = try? JSONDecoder().decode(Saved.self, from: d) else { return }
-        pages = saved.pages; lines = saved.lines; lastRead = saved.read
+        pages = saved.pages; reports = saved.reports ?? []; lines = saved.lines; lastRead = saved.read
     }
 
     private func save() {
         guard let f = Self.cacheFile else { return }
-        let keep = Set(Page.Kind.allCases.compactMap { newest($0)?.id })
-        let saved = Saved(pages: pages, lines: lines.filter { keep.contains($0.key) }, read: lastRead ?? Date())
+        let keep = Set(Page.Kind.core.compactMap { newest($0)?.id } + latestReports.map(\.id))
+        let saved = Saved(pages: pages, reports: reports, lines: lines.filter { keep.contains($0.key) }, read: lastRead ?? Date())
         try? FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(saved).write(to: f, options: [.atomic, .completeFileProtection])
     }
 
     func newest(_ kind: Page.Kind) -> Page? { pages.first { $0.kind == kind } }
+
+    /// The newest page of each other report, most recent first.
+    var latestReports: [Page] {
+        var seen = Set<String>()
+        return reports.filter { seen.insert($0.name.lowercased()).inserted }
+    }
 
     func setToken(_ t: String?) {
         let clean = t?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -63,7 +79,7 @@ final class BriefStore: ObservableObject {
         hasToken = Keychain.notionToken != nil
         generation += 1
         busy = false
-        pages = []; lines = [:]; unread = []; checked = nil; lastRead = nil; error = nil
+        pages = []; reports = []; lines = [:]; unread = []; checked = nil; lastRead = nil; error = nil
         if let f = Self.cacheFile { try? FileManager.default.removeItem(at: f) }
     }
 
@@ -76,13 +92,19 @@ final class BriefStore: ObservableObject {
         defer { if gen == generation { busy = false } }
         do {
             var found: [Page] = []
-            for kind in Page.Kind.allCases { found += try await search(kind) }
+            for kind in Page.Kind.core { found += try await search(kind) }
             guard gen == generation else { return }
             pages = found.sorted { ($0.day, $0.edited, $0.kind.rawValue) > ($1.day, $1.edited, $1.kind.rawValue) }
             checked = Date()
             error = nil
             // The two that matter are re-read every time: today's brief can be edited during the day.
-            for kind in Page.Kind.allCases { if let p = newest(kind) { await load(p, force: true) } }
+            for kind in Page.Kind.core { if let p = newest(kind) { await load(p, force: true) } }
+            guard gen == generation else { return }
+            // The rest of the agents' output. A failure here never hides the brief.
+            if let more = try? await otherReports(), gen == generation {
+                reports = more
+                for p in latestReports.prefix(8) { await load(p) }
+            }
             guard gen == generation else { return }
             lastRead = checked
             save()
@@ -210,6 +232,7 @@ final class BriefStore: ObservableObject {
             let json = try await call("search", body: body)
             for r in json["results"] as? [[String: Any]] ?? [] {
                 guard let id = r["id"] as? String, let title = Self.title(of: r), title.hasPrefix(kind.rawValue) else { continue }
+                if kind == .brief, home == nil, title.wholeMatch(of: #/.+\d{4}-\d{2}-\d{2}/#) != nil { home = Self.parent(of: r) }
                 // "Operator brief — 2026-12-03". Anything without a date at the end (the run reference page) is skipped.
                 let day = String(title.suffix(10))
                 guard day.wholeMatch(of: #/\d{4}-\d{2}-\d{2}/#) != nil else { continue }
@@ -221,6 +244,41 @@ final class BriefStore: ObservableObject {
             // Stop once a few dated pages are in hand; the newest are first.
         } while cursor != nil && rounds < 4 && out.count < 10
         return out
+    }
+
+    /// Recently edited pages whose title ends in a date, minus the two core kinds.
+    private func otherReports() async throws -> [Page] {
+        var out: [Page] = []
+        var cursor: String?
+        var rounds = 0
+        let core = Page.Kind.core.map(\.rawValue)
+        // Without a known home there is no safe way to tell an agent report from any other dated page.
+        guard let home else { return [] }
+        repeat {
+            var body: [String: Any] = [
+                "filter": ["property": "object", "value": "page"],
+                "sort": ["direction": "descending", "timestamp": "last_edited_time"],
+                "page_size": 100,
+            ]
+            if let cursor { body["start_cursor"] = cursor }
+            let json = try await call("search", body: body)
+            for r in json["results"] as? [[String: Any]] ?? [] {
+                guard let id = r["id"] as? String, let title = Self.title(of: r),
+                      let m = title.wholeMatch(of: #/(.+?)\s*[—–-]\s*(\d{4}-\d{2}-\d{2})/#) else { continue }
+                let name = String(m.1).trimmingCharacters(in: .whitespaces)
+                guard !name.isEmpty, !core.contains(where: { name.hasPrefix($0) }), Self.parent(of: r) == home else { continue }
+                out.append(Page(id: id, kind: .other, day: String(m.2), url: (r["url"] as? String).flatMap(URL.init(string:)),
+                                edited: r["last_edited_time"] as? String ?? "", name: name))
+            }
+            cursor = (json["has_more"] as? Bool ?? false) ? json["next_cursor"] as? String : nil
+            rounds += 1
+        } while cursor != nil && rounds < 5
+        return Array(out.sorted { ($0.day, $0.edited) > ($1.day, $1.edited) }.prefix(80))
+    }
+
+    private static func parent(of page: [String: Any]) -> String? {
+        let p = page["parent"] as? [String: Any] ?? [:]
+        return (p["page_id"] ?? p["database_id"] ?? p["data_source_id"]) as? String
     }
 
     private static func title(of page: [String: Any]) -> String? {
