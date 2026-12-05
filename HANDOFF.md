@@ -95,3 +95,11 @@ Left half done / next step:
 - Scheduled tasks: lookups and relays on the small model, checks on the middle model, the strongest model only where it writes to a live site. Give a task only the connectors its prompt names.
 - Proposed to Paul, not done (he has to ask for each by name): Jane emails off the strongest model; trim the connector lists on six tasks; fold "Search Console weekly" into the Monday visibility check; delete seven dead tasks; archive the stuck "Personal project database and daily agent" session.
 - After the code review of the PR #33 batch: brief text read aloud or sent to chat is now filtered for patient detail; "Needs Paul" parsing no longer swallows bullets that start with needs/watch/changed/checked; the Mac menu bar keeps refreshing when the window is open but the app is behind another one. Not built on a device.
+
+## State at 5 Dec 2026, 00:10 Toronto
+
+- Build 127 is on TestFlight for iPhone and Mac (PR #35 merged). Not yet run on a device.
+- Scheduled tasks: seven dead ones deleted and the stuck "Personal project database and daily agent" session archived, both at Paul's request. The two old nightly tasks stay off.
+- New nightly review (23:30): first run wrote "Nightly review — 2026-12-04" in Notion, then stopped at a Notion update permission prompt before the index and memory rewrite. Paul has to approve it with "always allow" in the "Nightly review runner" session. At 00:10 the session still showed the prompt.
+- Still Paul's: set the two Jane emails and the Search Console check to Sonnet in the Claude app on the Mac (cannot be changed from a cloud session); find out why the Friday social run of 4 Dec ended in 3 seconds.
+- Next app work starts in a new session that reads this file first.
