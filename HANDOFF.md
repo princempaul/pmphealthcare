@@ -87,3 +87,11 @@ What I did not check (for example: not run on a Mac):
 Brain note written (topic):
 Left half done / next step:
 ```
+
+## Claude use: keeping tokens low (5 Dec 2026)
+
+- One topic, one session. Start a new session for a new job; a long session re-reads its whole history on every message.
+- The long "Personal Assistant Katrina setup" session should be retired once this PR is merged. Start the next app batch in a fresh session that reads this file first.
+- Scheduled tasks: lookups and relays on the small model, checks on the middle model, the strongest model only where it writes to a live site. Give a task only the connectors its prompt names.
+- Proposed to Paul, not done (he has to ask for each by name): Jane emails off the strongest model; trim the connector lists on six tasks; fold "Search Console weekly" into the Monday visibility check; delete seven dead tasks; archive the stuck "Personal project database and daily agent" session.
+- After the code review of the PR #33 batch: brief text read aloud or sent to chat is now filtered for patient detail; "Needs Paul" parsing no longer swallows bullets that start with needs/watch/changed/checked; the Mac menu bar keeps refreshing when the window is open but the app is behind another one. Not built on a device.

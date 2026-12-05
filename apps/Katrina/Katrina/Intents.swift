@@ -77,7 +77,7 @@ struct ReadBriefIntent: AppIntent {
         }
         if let brief = store.newest(.brief) {
             let body = store.plainText(brief).replacingOccurrences(of: "# ", with: "").replacingOccurrences(of: "•", with: "")
-            text += "Brief for \(brief.day). " + String(body.prefix(900))
+            text += "Brief for \(brief.day). " + String(body.prefix(600))
         }
         if text.isEmpty { text = store.error ?? "I couldn't find a brief in Notion." }
         return .result(dialog: IntentDialog(stringLiteral: VoiceOutput.speakable(text)))
