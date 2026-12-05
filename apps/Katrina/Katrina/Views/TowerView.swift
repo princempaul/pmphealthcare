@@ -50,6 +50,9 @@ struct TowerView: View {
             #endif
             .toolbar {
                 ToolbarItem {
+                    Button { path.append(SearchRoute()) } label: { Image(systemName: "magnifyingglass") }
+                }
+                ToolbarItem {
                     Button { path.append(BriefsRoute()) } label: { Image(systemName: "newspaper") }
                 }
                 ToolbarItem {
@@ -59,6 +62,7 @@ struct TowerView: View {
                 }
             }
             .navigationDestination(for: MissionRef.self) { ref in MissionDetailView(ref: ref) }
+            .navigationDestination(for: SearchRoute.self) { _ in SearchView() }
             .navigationDestination(for: DeadlinesRoute.self) { _ in DeadlinesView() }
             .navigationDestination(for: BriefsRoute.self) { _ in BriefsView(tab: $tab, path: $path) }
             .navigationDestination(for: BriefStore.Page.self) { p in BriefPageView(page: p) }
