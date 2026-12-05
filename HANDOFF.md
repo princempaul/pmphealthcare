@@ -5,11 +5,11 @@ detail, no keys, no account ids (this repo is public).
 
 ## Where things stand
 
-- 2026-12-05, branch `claude/jolly-archimedes-3mu9i4` (draft PR, not merged until Paul says so):
-  Katrina PA: the "Needs Paul" lines of the current nightly review show on the Tower as items
+- 2026-12-05: PR #33 merged, build 122 uploaded for iPhone and Mac. Katrina PA: the "Needs Paul" lines of the current nightly review show on the Tower as items
   (lines that look like patient detail are dropped); a search screen over everything on the
   device; Siri phrases "Read my brief" and "What's due"; briefs refresh in the background; on the
-  Mac the menu bar item keeps refreshing with the window closed. Checked: CI build only.
+  Mac the menu bar item keeps refreshing with the window closed. Checked: CI build and both
+  uploads. Not checked: anything on a device.
 - 2026-12-04: PR #31 merged, build 118 uploaded for iPhone and, for the first time, for Mac.
   Katrina PA now has: Today (device calendar on the Tower with overlap flags; event names never
   leave the device), Deadlines (renewals and filings with reminders), every dated agent report
@@ -33,7 +33,7 @@ detail, no keys, no account ids (this repo is public).
   the daily memory task had failed for two nights because their session clones `main` and there was
   none. Nobody works on `main` and it is behind the default branch, which is still the one the Macs
   follow. Keep `main` or the nightly tasks stop again. First run with it: the night of Dec 3.
-- Katrina PA: TestFlight build 118 is the latest (iPhone and Mac). GitHub often cancels the Mac build job for lack
+- Katrina PA: TestFlight build 122 is the latest (iPhone and Mac). GitHub often cancels the Mac build job for lack
   of a runner; that is their capacity, not the code, and one re-run has passed each time. Nothing since build 78 has run on a phone.
 - Waiting on Paul: whether the NP desk may accept the word "OHIP" and cancer staging (loosens a
   guard, so left alone); missions can run code with no sandbox; iCloud agent sync and the pairing
