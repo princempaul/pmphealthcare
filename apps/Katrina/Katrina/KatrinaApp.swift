@@ -38,7 +38,8 @@ struct KatrinaApp: App {
             while true {
                 try? await Task.sleep(for: .seconds(120))
                 let windowOpen = NSApplication.shared.windows.contains { $0.isVisible && $0.canBecomeMain }
-                if windowOpen { continue }   // the window's own loop is doing the work
+                // The window's own loop only runs while the app is in front.
+                if windowOpen && NSApplication.shared.isActive { continue }
                 let brain = BrainStore.shared, github = GitHubStore.shared, sites = SiteMonitor.shared
                 await Dispatcher.refresh(brain: brain, github: github)
                 await sites.refresh()

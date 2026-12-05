@@ -138,8 +138,10 @@ final class BriefStore: ObservableObject {
     /// One per load, so two pages loading at once can't eat each other's allowance.
     private final class Budget { var left = 40; var spent = false }
 
+    /// Lines that look like patient detail or an identifier are dropped, because this text is read aloud,
+    /// shown on a lock screen and sent to the chat model.
     func plainText(_ page: Page) -> String {
-        (lines[page.id] ?? []).map { l in
+        (lines[page.id] ?? []).filter { !Privacy.looksLikePatientDetail($0.text) && !Privacy.looksLikeIdentifier($0.text) }.map { l in
             String(repeating: "  ", count: l.indent) + (l.heading > 0 ? "# " : "") + (l.bullet.map { $0 + " " } ?? "") + l.text
         }.joined(separator: "\n")
     }
@@ -154,15 +156,22 @@ final class BriefStore: ObservableObject {
         for l in lines[page.id] ?? [] {
             let t = l.text.trimmingCharacters(in: .whitespaces)
             let low = t.lowercased()
-            if low.hasPrefix("needs paul") || low.hasPrefix("needs you") {
+            // A header is a heading or a plain line, never a bullet ("Needs your signature on X" is an item).
+            if l.bullet == nil, low.hasPrefix("needs paul") || low.hasPrefix("needs you") {
                 inside = true
-                // "Needs Paul: none" on one line
+                // "Needs Paul: renew the domain" on one line
+                if let colon = t.firstIndex(of: ":") {
+                    let rest = t[t.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                    let r = rest.lowercased()
+                    if rest.count > 3, !["none", "none.", "nothing", "nothing.", "nil", "n/a"].contains(r),
+                       !Privacy.looksLikePatientDetail(rest), !Privacy.looksLikeIdentifier(rest) { out.append(rest) }
+                }
                 continue
             }
             guard inside else { continue }
             if l.heading > 0 || (l.bullet == nil && l.indent == 0 && t.count < 40 && !t.isEmpty) { break }
             // "Watch", "Changed today" and "Checked" are the sections that follow, however they are laid out.
-            if ["watch", "changed", "checked"].contains(where: { low.hasPrefix($0) }) { break }
+            if l.bullet == nil, ["watch", "changed", "checked"].contains(where: { low.hasPrefix($0) }) { break }
             guard l.bullet != nil, l.indent <= 1, t.count > 3 else { continue }
             if ["none", "none.", "nothing", "nothing.", "nil", "n/a"].contains(low) { continue }
             if Privacy.looksLikePatientDetail(t) || Privacy.looksLikeIdentifier(t) { continue }
@@ -190,7 +199,7 @@ final class BriefStore: ObservableObject {
         // What last night's review said needs Paul, while that review is still the current one.
         if let review = newest(.review), review.day >= yesterday {
             for text in needsPaul(in: review) {
-                out.append(TowerItem(id: "np-\(review.day)-\(text.prefix(60))", level: .action, icon: "moon.stars",
+                out.append(TowerItem(id: "np-\(review.day)-\(text.count)-\(text.prefix(60))", level: .action, icon: "moon.stars",
                                      title: text, detail: "From the nightly review of \(review.day)", source: "Nightly review",
                                      tap: review.url.map { .open($0) }))
             }
