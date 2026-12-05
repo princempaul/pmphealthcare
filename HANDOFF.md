@@ -5,6 +5,11 @@ detail, no keys, no account ids (this repo is public).
 
 ## Where things stand
 
+- 2026-12-05, branch `claude/jolly-archimedes-3mu9i4` (draft PR, not merged until Paul says so):
+  Katrina PA: the "Needs Paul" lines of the current nightly review show on the Tower as items
+  (lines that look like patient detail are dropped); a search screen over everything on the
+  device; Siri phrases "Read my brief" and "What's due"; briefs refresh in the background; on the
+  Mac the menu bar item keeps refreshing with the window closed. Checked: CI build only.
 - 2026-12-04: PR #31 merged, build 118 uploaded for iPhone and, for the first time, for Mac.
   Katrina PA now has: Today (device calendar on the Tower with overlap flags; event names never
   leave the device), Deadlines (renewals and filings with reminders), every dated agent report

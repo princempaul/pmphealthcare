@@ -146,6 +146,31 @@ final class BriefStore: ObservableObject {
 
     // MARK: what the Tower shows
 
+    /// The "Needs Paul" lines of a review or brief: the bullets under a line that starts with those words,
+    /// up to the next heading. This is how mail, calendar and account findings from the cloud reach the Tower.
+    func needsPaul(in page: Page) -> [String] {
+        var out: [String] = []
+        var inside = false
+        for l in lines[page.id] ?? [] {
+            let t = l.text.trimmingCharacters(in: .whitespaces)
+            let low = t.lowercased()
+            if low.hasPrefix("needs paul") || low.hasPrefix("needs you") {
+                inside = true
+                // "Needs Paul: none" on one line
+                continue
+            }
+            guard inside else { continue }
+            if l.heading > 0 || (l.bullet == nil && l.indent == 0 && t.count < 40 && !t.isEmpty) { break }
+            // "Watch", "Changed today" and "Checked" are the sections that follow, however they are laid out.
+            if ["watch", "changed", "checked"].contains(where: { low.hasPrefix($0) }) { break }
+            guard l.bullet != nil, l.indent <= 1, t.count > 3 else { continue }
+            if ["none", "none.", "nothing", "nothing.", "nil", "n/a"].contains(low) { continue }
+            if Privacy.looksLikePatientDetail(t) || Privacy.looksLikeIdentifier(t) { continue }
+            out.append(t)
+        }
+        return Array(out.prefix(5))
+    }
+
     /// Empty until Notion has answered once, so a phone with no signal never reports a missing brief.
     func towerItems(now: Date = Date()) -> [TowerItem] {
         guard hasToken else { return [] }
@@ -162,6 +187,14 @@ final class BriefStore: ObservableObject {
         }
         var out: [TowerItem] = []
         let today = Self.day(now), yesterday = Self.day(now.addingTimeInterval(-86_400))
+        // What last night's review said needs Paul, while that review is still the current one.
+        if let review = newest(.review), review.day >= yesterday {
+            for text in needsPaul(in: review) {
+                out.append(TowerItem(id: "np-\(review.day)-\(text.prefix(60))", level: .action, icon: "moon.stars",
+                                     title: text, detail: "From the nightly review of \(review.day)", source: "Nightly review",
+                                     tap: review.url.map { .open($0) }))
+            }
+        }
         let hour = Self.toronto.component(.hour, from: now)
         if hour >= 8, newest(.brief)?.day != today {
             out.append(TowerItem(id: "brief-missing-\(today)", level: .watch, icon: "newspaper",

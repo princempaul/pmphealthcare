@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 #if os(iOS)
 import BackgroundTasks
 #endif
@@ -19,7 +22,34 @@ struct KatrinaApp: App {
 
     static let refreshTask = "ca.pmphealthcare.katrina.refresh"
 
-    init() { NotificationRouter.register() }
+    init() {
+        NotificationRouter.register()
+        #if os(macOS)
+        Self.keepMenuBarFresh()
+        #endif
+    }
+
+    #if os(macOS)
+    /// On the Mac the menu bar item outlives the window. While no window is open, refresh every two minutes
+    /// so the count in the menu bar and the notifications stay true.
+    private static func keepMenuBarFresh() {
+        Task { @MainActor in
+            var tick = 0
+            while true {
+                try? await Task.sleep(for: .seconds(120))
+                let windowOpen = NSApplication.shared.windows.contains { $0.isVisible && $0.canBecomeMain }
+                if windowOpen { continue }   // the window's own loop is doing the work
+                let brain = BrainStore.shared, github = GitHubStore.shared, sites = SiteMonitor.shared
+                await Dispatcher.refresh(brain: brain, github: github)
+                await sites.refresh()
+                CalendarStore.shared.reload()
+                if tick % 10 == 0 { await BriefStore.shared.refresh() }
+                Notifier.update(with: TowerBoard.needsYou(brain: brain, github: github, sites: sites))
+                tick += 1
+            }
+        }
+    }
+    #endif
 
     var body: some Scene {
         WindowGroup(id: "main") {
@@ -106,6 +136,7 @@ struct KatrinaApp: App {
     private func backgroundRefresh() async {
         Self.scheduleBackground()
         await refreshAll()
+        await briefs.refresh()
         await MainActor.run { Notifier.update(with: TowerBoard.needsYou(brain: brain, github: github, sites: sites)) }
     }
     #endif

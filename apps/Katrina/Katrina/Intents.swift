@@ -57,6 +57,48 @@ struct TalkToKatrinaIntent: AppIntent {
     }
 }
 
+/// "Hey Siri, read my brief in Katrina PA" — this morning's operator brief, read out. No AI call.
+struct ReadBriefIntent: AppIntent {
+    static var title: LocalizedStringResource = "Read my brief"
+    static var description = IntentDescription("Hear this morning's operator brief and what last night's review says needs you.")
+    static var openAppWhenRun = false
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let store = BriefStore.shared
+        guard store.hasToken else {
+            return .result(dialog: "Add a Notion token in Katrina's Settings first, then I can read your brief.")
+        }
+        await store.refresh()
+        var text = ""
+        if let review = store.newest(.review) {
+            let needs = store.needsPaul(in: review)
+            if !needs.isEmpty { text += "From the nightly review, \(needs.count) need you. " + needs.joined(separator: ". ") + ". " }
+        }
+        if let brief = store.newest(.brief) {
+            let body = store.plainText(brief).replacingOccurrences(of: "# ", with: "").replacingOccurrences(of: "•", with: "")
+            text += "Brief for \(brief.day). " + String(body.prefix(900))
+        }
+        if text.isEmpty { text = store.error ?? "I couldn't find a brief in Notion." }
+        return .result(dialog: IntentDialog(stringLiteral: VoiceOutput.speakable(text)))
+    }
+}
+
+/// "Hey Siri, what's due in Katrina PA" — the next deadlines, read out.
+struct WhatsDueIntent: AppIntent {
+    static var title: LocalizedStringResource = "What's due"
+    static var description = IntentDescription("Hear your next renewals and filing dates.")
+    static var openAppWhenRun = false
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let items = DeadlineStore.shared.items.prefix(3)
+        guard !items.isEmpty else { return .result(dialog: "No deadlines are saved yet. Add them from the Tower.") }
+        let text = items.map { "\($0.title), \(DeadlineStore.phrase(DeadlineStore.days(until: $0.due)))" }.joined(separator: ". ")
+        return .result(dialog: IntentDialog(stringLiteral: VoiceOutput.speakable(text + ".")))
+    }
+}
+
 struct KatrinaShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: AskKatrinaIntent(),
@@ -65,6 +107,12 @@ struct KatrinaShortcuts: AppShortcutsProvider {
         AppShortcut(intent: WhatNeedsMeIntent(),
                     phrases: ["What needs me in \(.applicationName)", "\(.applicationName) status", "Check \(.applicationName)"],
                     shortTitle: "What needs me", systemImageName: "dot.radiowaves.left.and.right")
+        AppShortcut(intent: ReadBriefIntent(),
+                    phrases: ["Read my brief in \(.applicationName)", "\(.applicationName) brief", "What's my brief in \(.applicationName)"],
+                    shortTitle: "Read my brief", systemImageName: "newspaper")
+        AppShortcut(intent: WhatsDueIntent(),
+                    phrases: ["What's due in \(.applicationName)", "\(.applicationName) deadlines"],
+                    shortTitle: "What's due", systemImageName: "calendar.badge.clock")
         AppShortcut(intent: TalkToKatrinaIntent(),
                     phrases: ["Talk to \(.applicationName)", "Open \(.applicationName) talk mode"],
                     shortTitle: "Talk to Katrina", systemImageName: "waveform")
