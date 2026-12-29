@@ -103,3 +103,10 @@ Left half done / next step:
 - New nightly review (23:30): first run wrote "Nightly review — 2026-12-04" in Notion, then stopped at a Notion update permission prompt before the index and memory rewrite. Paul has to approve it with "always allow" in the "Nightly review runner" session. At 00:10 the session still showed the prompt.
 - Still Paul's: set the two Jane emails and the Search Console check to Sonnet in the Claude app on the Mac (cannot be changed from a cloud session); find out why the Friday social run of 4 Dec ended in 3 seconds.
 - Next app work starts in a new session that reads this file first.
+
+## State at 29 Dec 2026
+
+- Supabase pmp-portal paused on 27 Dec (the iMac ping had stopped) and was restored on 28 Dec. A daily GitHub Actions run, "Supabase keepalive" (04:17 Toronto), now keeps it awake from the cloud (PR #38). First run passed.
+- New Notion database "Work log" under PMP Operator: one row per thing done, decided or learned. Every repo's CLAUDE.md now says read it first and add rows before finishing (PRs #37, pmphealthcare.ca #3, pmp-portal #2).
+- The new nightly prompt (Work log step and Supabase check) is in `cloud/nightly-review-prompt.md`. Paul has to paste it into the live task on claude.ai; a session can't change it.
+- Still Paul's: Jane and Search Console tasks to Sonnet on the Mac; decide between operator brief, Morning brief and Heartbeat; iMac jobs unverified.
