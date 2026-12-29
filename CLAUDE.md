@@ -89,6 +89,20 @@ about to change it. One subagent per independent piece with a narrow brief, neve
 Stop when the question is answered: no recap, no list of things you could do next. Treat a
 helper's report as a claim and check the one that matters.
 
+## Log as you go (Work log in Notion)
+
+Paul keeps one in-house record of everything done, so no session has to re-research it.
+
+- **Before you start:** read the Notion page "Agent memory", then query the Notion database
+  "Work log" under PMP Operator for this project's rows (Status Open or Standing). Don't re-check
+  something a Standing row settles unless you are about to change it.
+- **Before you finish:** add one row per thing done, decided or learned: Summary (one sentence),
+  Date, Project, Type (Done, Decision, Fact, Issue, How-to), Status (Open, Closed, Standing),
+  Source (session, PR or task). Close an Issue row when you fix it.
+- One sentence a row. No patient or resident detail, no secrets or account ids, no money figures.
+- In a cloud session with no Notion connector, put the rows in `HANDOFF.md` under "To log" and the
+  nightly review copies them over.
+
 ## Writing style for anything Paul will read
 
 Bottom line first. Short. Plain words. No filler, no sign-off, no restating the question. Avoid
