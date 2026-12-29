@@ -1,0 +1,48 @@
+name: Supabase keepalive
+
+# The free Supabase project behind the pmphealthcare.ca booking form and the portal pauses after
+# about 7 quiet days. The iMac used to ping it nightly; this runs in the cloud so it no longer
+# depends on a Mac being awake. It reads the project URL and the publishable key from
+# brain/config.json, so no new ids are added to this public repo. It sends no data.
+
+on:
+  schedule:
+    - cron: "17 9 * * *"   # daily, 04:17 Toronto
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: brain/config.json
+          sparse-checkout-cone-mode: false
+      - name: Ping each keepalive target
+        run: |
+          python3 - <<'PY'
+          import json, sys, urllib.request, urllib.error
+          cfg = json.load(open("brain/config.json"))
+          bad = 0
+          for k in cfg.get("keepalive", []):
+              base = k["url"].split("/auth/")[0]
+              # health check, plus one tiny database read (RLS returns an empty list, no data leaves)
+              for url in (k["url"], base + "/rest/v1/fee_schedule?select=id&limit=1"):
+                  req = urllib.request.Request(url, headers=k.get("headers", {}))
+                  try:
+                      code = urllib.request.urlopen(req, timeout=30).status
+                  except urllib.error.HTTPError as e:
+                      code = e.code
+                  except Exception as e:
+                      code = 0
+                  print(f"{k['name']}: {url.split('.co')[-1].split('?')[0]} -> {code or 'no reply'}")
+                  if code == 0 or code >= 400:
+                      bad += 1
+          if bad:
+              print("Project did not answer. It may be paused: restore it in the Supabase dashboard.")
+              sys.exit(1)
+          PY
